@@ -1,0 +1,139 @@
+{
+  "address": "91JbmFzCQd7MVdazN6BcS1aW4r844TaXyR9fDDzCgR4f",
+  "metadata": {
+    "name": "matchsettler",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Automated 3-way procurement matching (PO / GRN / Invoice) and instant settlement on Solana"
+  },
+  "instructions": [
+    {
+      "name": "create_po",
+      "discriminator": [70, 211, 206, 173, 191, 90, 232, 108],
+      "accounts": [
+        { "name": "buyer", "writable": true, "signer": true },
+        { "name": "mint" },
+        { "name": "buyer_token_account", "writable": true },
+        { "name": "purchase_order", "writable": true },
+        { "name": "vault", "writable": true },
+        { "name": "token_program" },
+        { "name": "associated_token_program" },
+        { "name": "system_program" }
+      ],
+      "args": [
+        { "name": "po_id", "type": "u64" },
+        { "name": "supplier", "type": "pubkey" },
+        { "name": "inspector", "type": "pubkey" },
+        { "name": "unit_price", "type": "u64" },
+        { "name": "ordered_qty", "type": "u64" },
+        { "name": "tolerance_bps", "type": "u16" },
+        { "name": "max_surcharge", "type": "u64" }
+      ]
+    },
+    {
+      "name": "record_grn",
+      "discriminator": [244, 152, 83, 14, 159, 44, 213, 102],
+      "accounts": [
+        { "name": "inspector", "signer": true },
+        { "name": "purchase_order", "writable": true }
+      ],
+      "args": [
+        { "name": "received_qty", "type": "u64" },
+        { "name": "damaged_qty", "type": "u64" },
+        { "name": "grn_hash", "type": { "array": ["u8", 32] } }
+      ]
+    },
+    {
+      "name": "submit_invoice_and_settle",
+      "discriminator": [199, 77, 134, 42, 23, 165, 224, 189],
+      "accounts": [
+        { "name": "supplier", "signer": true },
+        { "name": "purchase_order", "writable": true },
+        { "name": "vault", "writable": true },
+        { "name": "supplier_token_account", "writable": true },
+        { "name": "buyer_token_account", "writable": true },
+        { "name": "token_program" }
+      ],
+      "args": [
+        { "name": "invoiced_qty", "type": "u64" },
+        { "name": "invoiced_unit_price", "type": "u64" },
+        { "name": "surcharge_amount", "type": "u64" },
+        { "name": "invoice_hash", "type": { "array": ["u8", 32] } }
+      ]
+    },
+    {
+      "name": "resolve_dispute",
+      "discriminator": [231, 6, 202, 6, 96, 103, 12, 230],
+      "accounts": [
+        { "name": "buyer", "signer": true },
+        { "name": "purchase_order", "writable": true },
+        { "name": "vault", "writable": true },
+        { "name": "supplier_token_account", "writable": true },
+        { "name": "buyer_token_account", "writable": true },
+        { "name": "token_program" }
+      ],
+      "args": [
+        { "name": "approved_payout_amount", "type": "u64" }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "PurchaseOrder",
+      "discriminator": [126, 240, 179, 148, 224, 19, 250, 144]
+    }
+  ],
+  "types": [
+    {
+      "name": "PurchaseOrder",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "po_id", "type": "u64" },
+          { "name": "buyer", "type": "pubkey" },
+          { "name": "supplier", "type": "pubkey" },
+          { "name": "inspector", "type": "pubkey" },
+          { "name": "mint", "type": "pubkey" },
+          { "name": "unit_price", "type": "u64" },
+          { "name": "ordered_qty", "type": "u64" },
+          { "name": "tolerance_bps", "type": "u16" },
+          { "name": "max_surcharge", "type": "u64" },
+          { "name": "escrow_amount", "type": "u64" },
+          { "name": "received_qty", "type": "u64" },
+          { "name": "damaged_qty", "type": "u64" },
+          { "name": "grn_hash", "type": { "array": ["u8", 32] } },
+          { "name": "invoiced_amount", "type": "u64" },
+          { "name": "invoice_hash", "type": { "array": ["u8", 32] } },
+          { "name": "status", "type": { "defined": { "name": "PoStatus" } } },
+          { "name": "dispute_reason", "type": { "defined": { "name": "DisputeReason" } } },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "PoStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          { "name": "Funded" },
+          { "name": "GrnRecorded" },
+          { "name": "Settled" },
+          { "name": "Disputed" },
+          { "name": "Refunded" }
+        ]
+      }
+    },
+    {
+      "name": "DisputeReason",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          { "name": "None" },
+          { "name": "QtyMismatch" },
+          { "name": "PriceMismatch" },
+          { "name": "SurchargeExceeded" }
+        ]
+      }
+    }
+  ]
+}
