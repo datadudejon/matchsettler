@@ -751,7 +751,7 @@ export function MatchSettlerDashboard() {
 
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-400/15 pt-4">
                   <span className="text-xs text-[#94A3B8]">
-                    Total locked in escrow:{" "}
+                    Escrow deposit for this PO:{" "}
                     <strong className="font-mono text-sm text-[#F8FAFC] tabular-nums">
                       ${(orderedQty * unitPrice + maxSurcharge).toLocaleString()} USDC
                     </strong>
