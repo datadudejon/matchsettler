@@ -16,11 +16,51 @@ import {
   Copy,
   Check,
   ArrowLeft,
+  HelpCircle,
+  X,
 } from "lucide-react";
 import { useMatchSettlerWallet } from "./PollarShell";
 import type { PurchaseOrderRecord, AuditEventRecord } from "@/lib/supabase";
 
 type RoleTab = "buyer" | "warehouse" | "supplier";
+
+interface TourStep {
+  targetId: string;
+  tab?: RoleTab;
+  title: string;
+  body: string;
+}
+
+const TOUR_STEPS: TourStep[] = [
+  {
+    targetId: "fund-po-btn",
+    tab: "buyer",
+    title: "1. Fund a purchase order",
+    body: "In production, your ERP (SAP, Oracle, Dynamics) pushes PO data here via API. For this demo, the form is pre-filled. Click Fund PO to lock USDC in escrow.",
+  },
+  {
+    targetId: "po-list-section",
+    title: "2. Live 3-way match ledger",
+    body: "Every PO appears here with its 3-stage status (1. Funded, 2. GRN logged, 3. Settled or Disputed), side-by-side ordered vs. received vs. invoiced counts, and buttons for voice briefings or dispute approval.",
+  },
+  {
+    targetId: "warehouse-form",
+    tab: "warehouse",
+    title: "3. Warehouse: Log what arrived",
+    body: "Pick a funded PO from the dropdown, enter how many units arrived and how many were damaged, then click Sign GRN On-Chain.",
+  },
+  {
+    targetId: "supplier-form",
+    tab: "supplier",
+    title: "4. Supplier: Submit invoice",
+    body: "Pick a PO with a logged GRN, click Verify to check the freight surcharge via Firecrawl, then click Submit Invoice & Settle. If all 3 match within tolerance, USDC pays out in under 1 second.",
+  },
+  {
+    targetId: "audit-trail-section",
+    title: "5. Immutable audit trail",
+    body: "Every buyer, warehouse, supplier, and settlement event is logged here chronologically with Solana Explorer links.",
+  },
+];
 
 export function MatchSettlerDashboard() {
   const wallet = useMatchSettlerWallet();
@@ -48,9 +88,14 @@ export function MatchSettlerDashboard() {
   );
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Onboarding guide
-  const [guideStep, setGuideStep] = useState<0 | 1 | 2 | 3>(0); // 0 = not dismissed
-  const [guideDismissed, setGuideDismissed] = useState(false);
+  // Anchored tooltip walkthrough (null = closed)
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const [tourRect, setTourRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   // Warehouse GRN form
   const [selectedGrnPo, setSelectedGrnPo] = useState<number | "">("");
@@ -95,6 +140,69 @@ export function MatchSettlerDashboard() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("matchsettler_tour_done") !== "1") {
+        setTourStep(0);
+      }
+    } catch {
+      setTourStep(0);
+    }
+  }, []);
+
+  const dismissTour = useCallback(() => {
+    setTourStep(null);
+    setTourRect(null);
+    try {
+      localStorage.setItem("matchsettler_tour_done", "1");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tourStep === null) {
+      setTourRect(null);
+      return;
+    }
+    const step = TOUR_STEPS[tourStep];
+    if (!step) {
+      dismissTour();
+      return;
+    }
+    if (step.tab && activeTab !== step.tab) {
+      setActiveTab(step.tab);
+    }
+
+    const measure = () => {
+      const el = document.getElementById(step.targetId);
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setTourRect({
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      });
+    };
+
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(step.targetId);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      window.setTimeout(measure, 220);
+    }, 60);
+
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [tourStep, activeTab, dismissTour]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -168,7 +276,12 @@ export function MatchSettlerDashboard() {
         showToast(
           `PO #${poId} funded in Solana escrow ($${orderedQty * unitPrice + maxSurcharge} USDC).`
         );
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Could not create PO. Please try again.");
       }
+    } catch {
+      showToast("Network error while creating PO. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -194,7 +307,12 @@ export function MatchSettlerDashboard() {
         await loadOrders();
         showToast(`Warehouse GRN recorded on-chain for PO #${selectedGrnPo}.`);
         setSelectedGrnPo("");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Could not record GRN. Please try again.");
       }
+    } catch {
+      showToast("Network error while recording GRN.");
     } finally {
       setBusy(false);
     }
@@ -215,6 +333,8 @@ export function MatchSettlerDashboard() {
       const data = await res.json();
       setFirecrawlResult(data);
       showToast(data.verdict || "Firecrawl check complete.");
+    } catch {
+      showToast("Could not verify surcharge right now.");
     } finally {
       setBusy(false);
     }
@@ -247,7 +367,11 @@ export function MatchSettlerDashboard() {
         if (data.briefingText) {
           await playVoiceBriefing(data.briefingText);
         }
+      } else {
+        showToast(data.error || "Could not submit invoice.");
       }
+    } catch {
+      showToast("Network error while submitting invoice.");
     } finally {
       setBusy(false);
     }
@@ -278,7 +402,12 @@ export function MatchSettlerDashboard() {
       if (res.ok) {
         await loadOrders();
         showToast(`Dispute resolved. Released $${payout} USDC via Pollar and Solana.`);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Could not resolve dispute.");
       }
+    } catch {
+      showToast("Could not complete payout. Check your wallet connection.");
     } finally {
       setBusy(false);
     }
@@ -301,72 +430,6 @@ export function MatchSettlerDashboard() {
 
   return (
     <div className="min-h-screen bg-[#07090D] text-[#F8FAFC]">
-
-      {/* Onboarding Guide Banner */}
-      {!guideDismissed && (
-        <div className="border-b border-emerald-500/20 bg-emerald-500/5 px-4 py-3 sm:px-6">
-          <div className="mx-auto max-w-7xl">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 font-mono text-[11px] font-bold text-slate-950">
-                  {guideStep === 0 ? "?" : guideStep}
-                </span>
-                <div>
-                  {guideStep === 0 && (
-                    <>
-                      <p className="text-sm font-semibold text-[#F8FAFC]">How this works in 3 steps</p>
-                      <p className="mt-0.5 text-xs text-[#94A3B8]">
-                        In a real setup, your ERP (SAP, Oracle, Dynamics) pushes PO data here via API. For this demo, fill in the form yourself to see the full flow.
-                      </p>
-                      <div className="mt-2 flex gap-2">
-                        <button onClick={() => setGuideStep(1)} className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400">Show me step 1</button>
-                        <button onClick={() => setGuideDismissed(true)} className="rounded-lg border border-slate-400/20 px-3 py-1 text-xs text-[#94A3B8] hover:text-[#F8FAFC]">Skip</button>
-                      </div>
-                    </>
-                  )}
-                  {guideStep === 1 && (
-                    <>
-                      <p className="text-sm font-semibold text-[#F8FAFC]">Step 1 — Buyer: Create a PO</p>
-                      <p className="mt-0.5 text-xs text-[#94A3B8]">
-                        You&apos;re on the Buyer tab. Enter the item, quantity, and price. The supplier and inspector wallet addresses are pre-filled with demo values — in production these come from your supplier directory. Hit <strong className="text-[#F8FAFC]">Fund PO</strong> when ready.
-                      </p>
-                      <div className="mt-2 flex gap-2">
-                        <button onClick={() => setGuideStep(2)} className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400">Next: Warehouse GRN</button>
-                        <button onClick={() => setGuideDismissed(true)} className="rounded-lg border border-slate-400/20 px-3 py-1 text-xs text-[#94A3B8] hover:text-[#F8FAFC]">Done</button>
-                      </div>
-                    </>
-                  )}
-                  {guideStep === 2 && (
-                    <>
-                      <p className="text-sm font-semibold text-[#F8FAFC]">Step 2 — Warehouse: Record receipt</p>
-                      <p className="mt-0.5 text-xs text-[#94A3B8]">
-                        Switch to the <strong className="text-[#F8FAFC]">Warehouse</strong> tab. Select the PO you just created, enter how many units arrived and how many were damaged. Hit <strong className="text-[#F8FAFC]">Record GRN</strong>.
-                      </p>
-                      <div className="mt-2 flex gap-2">
-                        <button onClick={() => { setGuideStep(3); setActiveTab("warehouse"); }} className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400">Go to Warehouse tab</button>
-                        <button onClick={() => setGuideDismissed(true)} className="rounded-lg border border-slate-400/20 px-3 py-1 text-xs text-[#94A3B8] hover:text-[#F8FAFC]">Done</button>
-                      </div>
-                    </>
-                  )}
-                  {guideStep === 3 && (
-                    <>
-                      <p className="text-sm font-semibold text-[#F8FAFC]">Step 3 — Supplier: Submit invoice</p>
-                      <p className="mt-0.5 text-xs text-[#94A3B8]">
-                        Switch to the <strong className="text-[#F8FAFC]">Supplier</strong> tab. Select the PO, enter your invoice figures. Firecrawl checks any freight surcharge against live carrier indexes. If everything matches, USDC pays out in under 1 second.
-                      </p>
-                      <div className="mt-2 flex gap-2">
-                        <button onClick={() => { setGuideDismissed(true); setActiveTab("supplier"); }} className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400">Go to Supplier tab</button>
-                        <button onClick={() => setGuideDismissed(true)} className="rounded-lg border border-slate-400/20 px-3 py-1 text-xs text-[#94A3B8] hover:text-[#F8FAFC]">Done</button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-              <button onClick={() => setGuideDismissed(true)} className="shrink-0 font-mono text-xs text-[#64748B] hover:text-[#94A3B8]">✕</button>
-            </div>
-          </div>
-        </div>
-      )}
       {/* Dashboard Sub-Toolbar */}
       <div className="border-b border-slate-400/15 bg-[#0D1117]/60">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -400,6 +463,14 @@ export function MatchSettlerDashboard() {
               Solana Devnet ·{" "}
               {dataSource === "supabase" ? "Supabase Live" : "Demo Mode"}
             </span>
+            <button
+              type="button"
+              onClick={() => setTourStep(0)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              Walkthrough
+            </button>
             <button
               type="button"
               onClick={loadOrders}
@@ -606,17 +677,17 @@ export function MatchSettlerDashboard() {
 
                   <div>
                     <label className="text-xs font-medium text-[#94A3B8]">
-                      Tolerance — how much variance is acceptable?
+                      Tolerance (acceptable variance)
                     </label>
                     <select
                       value={tolerancePct}
                       onChange={(e) => setTolerancePct(Number(e.target.value))}
                       className={inputClass}
                     >
-                      <option value={1}>1% — tight (manufacturing, aerospace)</option>
-                      <option value={2}>2% — standard (most B2B)</option>
-                      <option value={5}>5% — loose (bulk commodities)</option>
-                      <option value={10}>10% — wide (construction, raw materials)</option>
+                      <option value={1}>1%: tight (manufacturing, aerospace)</option>
+                      <option value={2}>2%: standard (most B2B)</option>
+                      <option value={5}>5%: loose (bulk commodities)</option>
+                      <option value={10}>10%: wide (construction, raw materials)</option>
                     </select>
                   </div>
 
@@ -647,7 +718,7 @@ export function MatchSettlerDashboard() {
                     className="flex items-center gap-1.5 text-xs text-[#64748B] hover:text-[#94A3B8]"
                   >
                     <span>{showAdvanced ? "▾" : "▸"}</span>
-                    Advanced — supplier &amp; inspector wallet addresses
+                    Advanced: supplier &amp; inspector wallet addresses
                     <span className="ml-1 rounded bg-[#131922] px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8] ring-1 ring-slate-400/15">
                       pre-filled with demo wallets
                     </span>
@@ -686,11 +757,12 @@ export function MatchSettlerDashboard() {
                     </strong>
                   </span>
                   <button
+                    id="fund-po-btn"
                     disabled={busy}
                     type="submit"
                     className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
                   >
-                    Fund PO <ArrowRight className="h-4 w-4" />
+                    {busy ? "Funding..." : "Fund PO"} <ArrowRight className="h-4 w-4" />
                   </button>
                 </div>
               </form>
@@ -698,6 +770,7 @@ export function MatchSettlerDashboard() {
 
             {activeTab === "warehouse" && (
               <form
+                id="warehouse-form"
                 onSubmit={handleRecordGrn}
                 className="rounded-2xl border border-slate-400/15 bg-[#0D1117] p-5 sm:p-6"
               >
@@ -809,6 +882,7 @@ export function MatchSettlerDashboard() {
 
             {activeTab === "supplier" && (
               <form
+                id="supplier-form"
                 onSubmit={handleSubmitInvoice}
                 className="rounded-2xl border border-slate-400/15 bg-[#0D1117] p-5 sm:p-6"
               >
@@ -983,7 +1057,10 @@ export function MatchSettlerDashboard() {
             )}
 
             {/* Purchase Orders List */}
-            <div className="rounded-2xl border border-slate-400/15 bg-[#0D1117] p-5 sm:p-6">
+            <div
+              id="po-list-section"
+              className="rounded-2xl border border-slate-400/15 bg-[#0D1117] p-5 sm:p-6"
+            >
               <div className="mb-4 flex items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-[#F8FAFC]">
                   Purchase orders and 3-way match status
@@ -1230,7 +1307,10 @@ export function MatchSettlerDashboard() {
           </div>
 
           {/* Right Column: Live Audit Trail */}
-          <div className="rounded-2xl border border-slate-400/15 bg-[#0D1117] p-5 sm:p-6">
+          <div
+            id="audit-trail-section"
+            className="rounded-2xl border border-slate-400/15 bg-[#0D1117] p-5 sm:p-6"
+          >
             <div className="mb-4 flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-[#F8FAFC]">
                 Live 3-way match audit trail
@@ -1296,6 +1376,113 @@ export function MatchSettlerDashboard() {
           </div>
         </div>
       </main>
+
+      {/* Anchored Tooltip Walkthrough Overlay */}
+      {tourStep !== null && tourRect && TOUR_STEPS[tourStep] && (() => {
+        const step = TOUR_STEPS[tourStep];
+        const viewportH = typeof window !== "undefined" ? window.innerHeight : 800;
+        const viewportW = typeof window !== "undefined" ? window.innerWidth : 1200;
+        const placeBelow = tourRect.top + tourRect.height + 210 < viewportH || tourRect.top < 200;
+        const tooltipWidth = Math.min(340, viewportW - 24);
+        const rawLeft = tourRect.left + tourRect.width / 2 - tooltipWidth / 2;
+        const clampedLeft = Math.max(12, Math.min(rawLeft, viewportW - tooltipWidth - 12));
+        const tooltipTop = placeBelow
+          ? Math.min(tourRect.top + tourRect.height + 14, viewportH - 190)
+          : Math.max(12, tourRect.top - 186);
+
+        return (
+          <div className="fixed inset-0 z-50 pointer-events-none">
+            {/* Spotlight ring around target element */}
+            <div
+              className="fixed rounded-xl ring-2 ring-emerald-400 shadow-[0_0_0_9999px_rgba(7,9,13,0.68)] transition-all duration-200"
+              style={{
+                top: tourRect.top - 6,
+                left: tourRect.left - 6,
+                width: tourRect.width + 12,
+                height: tourRect.height + 12,
+              }}
+            >
+              {/* Pulsing hotspot dot */}
+              <span className="absolute -right-1.5 -top-1.5 flex h-3.5 w-3.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-3.5 w-3.5 rounded-full bg-emerald-400" />
+              </span>
+            </div>
+
+            {/* Anchored Tooltip Card */}
+            <div
+              role="dialog"
+              aria-label={step.title}
+              className="pointer-events-auto fixed rounded-2xl border border-emerald-500/40 bg-[#0D1117] p-4 shadow-2xl shadow-black/70"
+              style={{
+                top: tooltipTop,
+                left: clampedLeft,
+                width: tooltipWidth,
+              }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                  {tourStep + 1} / {TOUR_STEPS.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={dismissTour}
+                  aria-label="Close walkthrough"
+                  className="rounded p-0.5 text-[#64748B] transition hover:text-[#F8FAFC]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <h3 className="mt-2 text-sm font-semibold text-[#F8FAFC]">
+                {step.title}
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
+                {step.body}
+              </p>
+
+              <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-400/15 pt-3">
+                <button
+                  type="button"
+                  onClick={dismissTour}
+                  className="text-xs text-[#64748B] transition hover:text-[#94A3B8]"
+                >
+                  Skip tour
+                </button>
+
+                <div className="flex items-center gap-2">
+                  {tourStep > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTourStep(tourStep - 1)}
+                      className="rounded-lg border border-slate-400/20 bg-[#131922] px-2.5 py-1 text-xs font-medium text-[#F8FAFC] transition hover:border-slate-400/35"
+                    >
+                      Back
+                    </button>
+                  )}
+                  {tourStep < TOUR_STEPS.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setTourStep(tourStep + 1)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+                    >
+                      Next <ArrowRight className="h-3 w-3" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={dismissTour}
+                      className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+                    >
+                      Done
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

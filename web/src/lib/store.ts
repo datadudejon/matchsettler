@@ -104,15 +104,19 @@ export async function listOrders(): Promise<{
   source: "supabase" | "demo-memory";
 }> {
   if (isSupabaseConfigured && supabase) {
-    const [{ data: pos }, { data: grns }, { data: invs }, { data: evts }] =
-      await Promise.all([
-        supabase.from("purchase_orders").select("*").order("created_at", { ascending: false }),
-        supabase.from("grn_records").select("*"),
-        supabase.from("invoices").select("*"),
-        supabase.from("audit_events").select("*").order("created_at", { ascending: false }).limit(30),
-      ]);
+    const [
+      { data: pos, error: posError },
+      { data: grns },
+      { data: invs },
+      { data: evts },
+    ] = await Promise.all([
+      supabase.from("purchase_orders").select("*").order("created_at", { ascending: false }),
+      supabase.from("grn_records").select("*"),
+      supabase.from("invoices").select("*"),
+      supabase.from("audit_events").select("*").order("created_at", { ascending: false }).limit(30),
+    ]);
 
-    if (pos) {
+    if (!posError && pos) {
       const orders: PurchaseOrderRecord[] = pos.map((po) => ({
         ...po,
         grn: grns?.find((g) => g.po_id === po.po_id),
@@ -123,6 +127,9 @@ export async function listOrders(): Promise<{
         events: (evts as AuditEventRecord[]) || [],
         source: "supabase",
       };
+    }
+    if (posError) {
+      console.warn("Supabase listOrders fallback to demo-memory:", posError.message);
     }
   }
 
@@ -136,7 +143,7 @@ export async function listOrders(): Promise<{
 
 export async function saveNewOrder(order: PurchaseOrderRecord): Promise<void> {
   if (isSupabaseConfigured && supabase) {
-    await supabase.from("purchase_orders").insert({
+    const { error: insertError } = await supabase.from("purchase_orders").insert({
       po_id: order.po_id,
       po_pda: order.po_pda,
       buyer_wallet: order.buyer_wallet,
@@ -151,14 +158,17 @@ export async function saveNewOrder(order: PurchaseOrderRecord): Promise<void> {
       dispute_reason: order.dispute_reason,
       tx_signature: order.tx_signature,
     });
-    await supabase.from("audit_events").insert({
-      po_id: order.po_id,
-      actor_role: "Buyer",
-      event_type: "PO_CREATED",
-      summary: `Created PO #${order.po_id} for ${order.ordered_qty}x ${order.item_name} ($${order.ordered_qty * order.unit_price + order.max_surcharge} escrowed).`,
-      tx_signature: order.tx_signature,
-    });
-    return;
+    if (!insertError) {
+      await supabase.from("audit_events").insert({
+        po_id: order.po_id,
+        actor_role: "Buyer",
+        event_type: "PO_CREATED",
+        summary: `Created PO #${order.po_id} for ${order.ordered_qty}x ${order.item_name} ($${order.ordered_qty * order.unit_price + order.max_surcharge} escrowed).`,
+        tx_signature: order.tx_signature,
+      });
+      return;
+    }
+    console.warn("Supabase saveNewOrder fallback to demo-memory:", insertError.message);
   }
 
   initFallbackStore();
@@ -180,37 +190,42 @@ export async function updateOrderRecord(
   event: Omit<AuditEventRecord, "id" | "created_at">
 ): Promise<PurchaseOrderRecord | null> {
   if (isSupabaseConfigured && supabase) {
-    const { data: existing } = await supabase
+    const { data: existing, error: fetchError } = await supabase
       .from("purchase_orders")
       .select("*")
       .eq("po_id", poId)
       .single();
-    if (!existing) return null;
+    if (!fetchError && existing) {
+      const updated = updater(existing as PurchaseOrderRecord);
+      const { error: updateError } = await supabase
+        .from("purchase_orders")
+        .update({
+          status: updated.status,
+          dispute_reason: updated.dispute_reason,
+          tx_signature: updated.tx_signature,
+        })
+        .eq("po_id", poId);
 
-    const updated = updater(existing as PurchaseOrderRecord);
-    await supabase
-      .from("purchase_orders")
-      .update({
-        status: updated.status,
-        dispute_reason: updated.dispute_reason,
-        tx_signature: updated.tx_signature,
-      })
-      .eq("po_id", poId);
-
-    if (updated.grn && event.event_type === "GRN_RECORDED") {
-      await supabase.from("grn_records").insert({
-        po_id: poId,
-        ...updated.grn,
-      });
+      if (!updateError) {
+        if (updated.grn && event.event_type === "GRN_RECORDED") {
+          await supabase.from("grn_records").insert({
+            po_id: poId,
+            ...updated.grn,
+          });
+        }
+        if (updated.invoice && (event.event_type === "AUTO_SETTLED" || event.event_type === "DISPUTE_RAISED")) {
+          await supabase.from("invoices").insert({
+            po_id: poId,
+            ...updated.invoice,
+          });
+        }
+        await supabase.from("audit_events").insert(event);
+        return updated;
+      }
+      console.warn("Supabase updateOrderRecord fallback to demo-memory:", updateError.message);
+    } else if (fetchError) {
+      console.warn("Supabase updateOrderRecord fetch fallback to demo-memory:", fetchError.message);
     }
-    if (updated.invoice && (event.event_type === "AUTO_SETTLED" || event.event_type === "DISPUTE_RAISED")) {
-      await supabase.from("invoices").insert({
-        po_id: poId,
-        ...updated.invoice,
-      });
-    }
-    await supabase.from("audit_events").insert(event);
-    return updated;
   }
 
   initFallbackStore();
