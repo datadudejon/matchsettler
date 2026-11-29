@@ -116,14 +116,14 @@ export function HeroTrace() {
           </div>
 
           <h1 className="mt-5 text-3xl font-semibold tracking-[-0.025em] text-[#F8FAFC] sm:text-5xl sm:leading-[1.08]">
-            Automated 3-way procurement matching with instant USDC settlement.
+            Match purchase orders, receipts, and invoices. Settle in USDC on Solana.
           </h1>
 
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-[#94A3B8] sm:text-lg">
-            Buyers lock purchase order funds in a Solana Anchor vault. Warehouse
-            inspectors sign delivery counts on-chain, suppliers check freight
-            surcharges through Firecrawl, and matched invoices pay out in under 1
-            second.
+            Buyers lock PO funds in a Solana escrow vault. Warehouse signs the
+            delivery count on-chain. Suppliers verify freight surcharges with
+            Firecrawl, then submit the invoice. If the 3-way match passes, USDC
+            pays out in under a second.
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">

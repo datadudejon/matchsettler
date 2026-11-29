@@ -16,7 +16,7 @@ export function DeterministicMath() {
           <p className="mt-3 text-sm leading-relaxed text-[#94A3B8] sm:text-base">
             Every invoice runs through 3 checks in sequence before any USDC
             leaves the vault. Failing any check sets status to Disputed and
-            computes a partial payout figure for buyer signoff.
+            computes a partial payout for the buyer to approve.
           </p>
 
           <dl className="mt-6 space-y-4 text-sm">

@@ -406,7 +406,7 @@ export function MatchSettlerDashboard() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-400/20 bg-[#0D1117] px-3 py-1.5 text-xs font-medium text-[#F8FAFC] transition hover:border-slate-400/35 hover:bg-[#131922]"
             >
               <RefreshCw className="h-3.5 w-3.5 text-emerald-400" />
-              Refresh State
+              Refresh
             </button>
           </div>
         </div>
@@ -705,8 +705,8 @@ export function MatchSettlerDashboard() {
                   Log goods received note (GRN)
                 </h2>
                 <p className="mt-1 text-xs text-[#94A3B8]">
-                  Receiving dock inspector signs physical quantities received and
-                  damaged on-chain.
+                  Record how many units arrived and how many were damaged. The
+                  inspector signs this on-chain.
                 </p>
 
                 <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -816,8 +816,9 @@ export function MatchSettlerDashboard() {
                   Submit invoice and run 3-way match
                 </h2>
                 <p className="mt-1 text-xs text-[#94A3B8]">
-                  Check freight surcharges live via Firecrawl, then submit for
-                  instant Solana settlement or an audio dispute briefing.
+                  Verify freight surcharges with Firecrawl, then submit the
+                  invoice. If the 3-way match passes, USDC settles on Solana. If
+                  not, you get an audio dispute briefing.
                 </p>
 
                 <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1195,7 +1196,7 @@ export function MatchSettlerDashboard() {
                             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-400/15 bg-[#131922] px-2.5 py-1.5 text-xs font-medium text-[#F8FAFC] transition hover:border-sky-400/40 disabled:opacity-50"
                           >
                             <Volume2 className="h-3.5 w-3.5 text-sky-400" />
-                            {audioPlaying ? "Speaking..." : "ElevenLabs Briefing"}
+                            {audioPlaying ? "Speaking..." : "Play briefing"}
                           </button>
 
                           {po.tx_signature && (
@@ -1217,7 +1218,7 @@ export function MatchSettlerDashboard() {
                             onClick={() => handleResolveDispute(po)}
                             className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
                           >
-                            Approve Partial Settle via Pollar
+                            Approve partial payout
                           </button>
                         )}
                       </div>

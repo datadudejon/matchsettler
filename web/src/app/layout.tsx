@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MatchSettler: Automated 3-way procurement matching and USDC settlement on Solana",
+  title: "MatchSettler: 3-way procurement matching and USDC settlement on Solana",
   description:
-    "Cut 60-day B2B invoice disputes with deterministic Solana Anchor 3-way matching, Firecrawl surcharge checks, ElevenLabs audio briefings, and Pollar USDC payouts.",
+    "Reconcile POs, GRNs, and invoices on Solana. Settle in USDC when the 3-way match passes. Firecrawl verifies freight surcharges, ElevenLabs reads dispute briefings aloud.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
